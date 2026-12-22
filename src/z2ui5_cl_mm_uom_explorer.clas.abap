@@ -18,6 +18,13 @@ CLASS z2ui5_cl_mm_uom_explorer DEFINITION PUBLIC FINAL CREATE PUBLIC.
     DATA mv_to_ratio TYPE string.
     DATA mv_places TYPE string.
 
+    DATA mv_origin TYPE string.
+    METHODS load
+      IMPORTING reader TYPE REF TO zif_bus_uom_reader
+                material TYPE string base_unit TYPE string source TYPE string target TYPE string
+                quantity TYPE zcl_bus_mm_uom_explain=>ty_quantity places TYPE i DEFAULT 3
+      RETURNING VALUE(problem) TYPE string.
+
   PROTECTED SECTION.
     DATA client TYPE REF TO z2ui5_if_client.
     METHODS example.
@@ -26,18 +33,52 @@ CLASS z2ui5_cl_mm_uom_explorer DEFINITION PUBLIC FINAL CREATE PUBLIC.
 ENDCLASS.
 
 CLASS z2ui5_cl_mm_uom_explorer IMPLEMENTATION.
-  METHOD z2ui5_if_app~main.
-    me->client = client.
-    IF client->check_on_init( ) OR client->get_event( ) = `EXAMPLE`.
-      example( ).
-    ELSEIF client->get_event( ) <> `RUN`.
+  METHOD load.
+    IF base_unit IS INITIAL OR strlen( base_unit ) > 3.
+      problem = `Supply the material base unit.`.
       RETURN.
     ENDIF.
+    DATA(snapshot) = zcl_bus_mm_uom_explain_api=>read(
+      reader = reader material = material source = source target = target quantity = quantity places = places ).
+    IF snapshot-error IS NOT INITIAL.
+      problem = snapshot-error.
+      RETURN.
+    ENDIF.
+    mv_base = base_unit.
+    mv_src = source.
+    mv_dst = target.
+    mv_from_ratio = |{ snapshot-source-numerator }/{ snapshot-source-denominator }|.
+    mv_to_ratio = |{ snapshot-target-numerator }/{ snapshot-target-denominator }|.
+    mv_qty = |{ quantity NUMBER = RAW SIGN = LEFT }|.
+    mv_places = |{ places }|.
+    mv_origin = |Material { material } · Editable snapshot · No posting|.
     refresh( ).
+    IF mv_type = `Error`.
+      problem = mv_status.
+    ENDIF.
+  ENDMETHOD.
+
+  METHOD z2ui5_if_app~main.
+    me->client = client.
+    IF client->check_on_init( ).
+      IF mv_origin IS INITIAL.
+        example( ).
+      ENDIF.
+      refresh( ).
+    ELSE.
+      CASE client->get_event( ).
+        WHEN `EXAMPLE`.
+          example( ).
+          refresh( ).
+        WHEN `RUN`.
+          refresh( ).
+      ENDCASE.
+    ENDIF.
     view_display( ).
   ENDMETHOD.
 
   METHOD example.
+    mv_origin = `Interactive example · No SAP connection · Changes stay in this session`.
     mv_qty = |25|.
     mv_base = |EA|.
     mv_src = |EA|.
@@ -133,7 +174,7 @@ CLASS z2ui5_cl_mm_uom_explorer IMPLEMENTATION.
     body = page->ele( `VBox`
         )->a( n = `class` v = `sapUiResponsiveContentPadding` ).
     body->tag( `Text`
-        )->a( n = `text` v = `Interactive example · No SAP connection · Changes stay in this session`
+        )->a( n = `text` v = client->_bind( mv_origin )
         )->a( n = `class` v = `sapUiSmallMarginBottom` ).
     body->tag( `MessageStrip`
         )->a( n = `text` v = client->_bind( mv_status )
